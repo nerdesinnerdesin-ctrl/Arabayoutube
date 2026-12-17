@@ -1,0 +1,106 @@
+name: APK derle
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fermata kaynak kodunu indir
+        uses: actions/checkout@v4
+        with:
+          repository: AndreyPavlenko/Fermata
+          ref: d27467bbf1d6138c59cc9ba2b51e897cade62c8a
+
+      - name: Sadelestir
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, shutil
+
+          def edit(path, old, new):
+              p = pathlib.Path(path)
+              s = p.read_text(encoding="utf-8")
+              s, n = re.subn(old, lambda m: new, s, flags=re.S)
+              assert n == 1, f"{path}: beklenen kod bulunamadi: {old}"
+              p.write_text(s, encoding="utf-8")
+
+          # Yalniz web modulu (YouTube + tarayici) kalsin
+          for d in pathlib.Path("modules").iterdir():
+              if d.is_dir() and d.name != "web":
+                  shutil.rmtree(d)
+
+          ui = "fermata/src/main/java/me/aap/fermata/ui/"
+          # Menuden Klasorler, Favoriler, Oynatma listeleri kalksin
+          edit(ui + "fragment/NavBarMediator.java",
+               r'names\.add\("folders"\);\s*names\.add\("favorites"\);\s*names\.add\("playlists"\);', "")
+
+          # Uygulama YouTube ile acilsin
+          main = ui + "activity/MainActivityDelegate.java"
+          edit(main,
+               r'FutureSupplier<Boolean> f = goToCurrent\(\)\.onCompletion.*?setContentLoading\(f\);\s*\}',
+               "showFragment(R.id.youtube_fragment);\n\t\tcheckUpdates();")
+          edit(main,
+               r'showFragment\(\(id == ID_NULL\) \? R\.id\.folders_fragment : id\);',
+               "showFragment((id == ID_NULL) ? R.id.youtube_fragment : id);")
+
+          # Asil Fermata icin guncelleme uyarisi cikmasin
+          edit(ui + "activity/MainActivityPrefs.java",
+               r'Pref\.b\("CHECK_UPDATES", true\)', 'Pref.b("CHECK_UPDATES", false)')
+
+          web = "modules/web/src/main/java/me/aap/fermata/addon/web/"
+
+          # Tam ekran: video henuz hazir degilse vazgecme, kisa araliklarla tekrar dene
+          yt = web + "yt/YoutubeWebView.java"
+          edit(yt,
+               r'"javascript:\(function\(\) \{\\n" \+\s*"  var v = document\.querySelector\(\'video\'\);\\n" \+\s*"  if \(!v\) return;\\n" \+',
+               '"javascript:(function go(n) {\\n" +\n'
+               '\t\t\t\t"  var v = document.querySelector(\'video\');\\n" +\n'
+               '\t\t\t\t"  if (!v) { if (n < 20) setTimeout(function() { go(n + 1); }, 250); return; }\\n" +')
+          edit(yt,
+               r'"    setTimeout\(function\(\) \{ if \(!document\.fullscreenElement\) player\(\); \}, 1500\);\\n" \+\s*"  \}\\n" \+\s*"\}\)\(\);"\);',
+               '"    setTimeout(function() { if (!document.fullscreenElement) player(); }, 1500);\\n" +\n'
+               '\t\t\t\t"  }\\n" +\n'
+               '\t\t\t\t"})(0);");')
+
+          # Baglanti: sayfa acilamazsa 3 saniye arayla en fazla 5 kez yeniden dene
+          client = web + "FermataWebClient.java"
+          edit(client, r'BooleanConsumer loading;',
+               'BooleanConsumer loading;\n\tprivate String failedUrl;\n\tprivate long failedAt;\n\tprivate int retries;')
+          edit(client, r'super\.onReceivedError\(view, request, error\);',
+               """super.onReceivedError(view, request, error);
+          		if (!request.isForMainFrame()) return;
+          		String url = request.getUrl().toString();
+          		long now = System.currentTimeMillis();
+          		if (!url.equals(failedUrl) || (now - failedAt > 60000)) retries = 0;
+          		failedUrl = url;
+          		failedAt = now;
+          		if (retries++ >= 5) return;
+          		view.postDelayed(() -> {
+          			if (url.equals(view.getUrl())) view.reload();
+          		}, 3000);""")
+          PY
+
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: APK derle
+        env:
+          NO_GS: true
+        run: |
+          chmod +x gradlew
+          ./gradlew fermata:packageAutoReleaseUniversalApk -PABI=arm64-v8a "-PAPP_NAME=Benim Auto" -PAPP_ID_SFX=.kisisel
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benim-auto-apk
+          path: fermata/build/outputs/apk_from_bundle/autoRelease/*.apk
+          if-no-files-found: error
