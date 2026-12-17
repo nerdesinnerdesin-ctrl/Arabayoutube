@@ -79,6 +79,37 @@ jobs:
           		view.postDelayed(() -> {
           			if (url.equals(view.getUrl())) view.reload();
           		}, 3000);""")
+
+          # Gorunum: sade koyu tema (antrasit zemin, beyaz simgeler, mercan kirmizisi vurgu)
+          colors = {
+              "android:colorBackground": "#0F1115", "colorPrimaryDark": "#181B22",
+              "colorOnPrimary": "#ECEEF2", "android:textColorSecondary": "#ECEEF2",
+              "boxStrokeColor": "#3A404D", "colorSecondaryVariant": "#E5484D",
+              "android:textColorTertiary": "#FFFFFF", "colorPrimarySurface": "#181B22",
+              "android:textColorHint": "#8B93A3",
+          }
+          dark = "fermata/src/main/res/values/theme_dark.xml"
+          for name, value in colors.items():
+              edit(dark, f'<item name="{name}">[^<]*</item>', f'<item name="{name}">{value}</item>')
+
+          # Telefonda da varsayilan bu koyu tema olsun
+          edit(ui + "activity/MainActivityPrefs.java",
+               r'Pref\.i\("THEME_MAIN", THEME_CLASSIC\)', 'Pref.i("THEME_MAIN", THEME_DARK)')
+          # Son rotus: daha yuvarlak koseler, daha yuksek alt cubuk, hep gorunen yazilar, secili dugme kirmizi
+          edit("fermata/src/main/res/values/theme.xml",
+               r'<item name="cornerRadius">5dp</item>', '<item name="cornerRadius">14dp</item>')
+          edit("depends/utils/src/main/res/values/theme.xml",
+               r'<item name="size">40dp</item>(?=\s*<item name="tint">\?attr/colorOnPrimary</item>\s*<item name="android:colorBackground">\?attr/colorPrimary</item>\s*<item name="textAppearance">@style/Theme\.Utils\.Base\.NavBarTextAppearance)',
+               '<item name="size">56dp</item>')
+          nb = "depends/utils/src/main/java/me/aap/utils/ui/view/NavButtonView.java"
+          edit(nb, r't\.setVisibility\(GONE\);', 't.setAlpha(0.65f);')
+          edit(nb, r'if \(t != null\) t\.setVisibility\(selected \? VISIBLE : GONE\);',
+               '''int color = selected ? 0xFFE5484D : navBar.getTint();
+          		ImageViewCompat.setImageTintList(i, ColorStateList.valueOf(color));
+          		if (t != null) {
+          			t.setTextColor(color);
+          			t.setAlpha(selected ? 1f : 0.65f);
+          		}''')
           PY
 
       - uses: actions/setup-java@v4
